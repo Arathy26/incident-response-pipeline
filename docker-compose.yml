@@ -1,0 +1,23 @@
+services:
+  # ---- Service 1: the FastAPI backend (writes incidents to the database) ----
+  api:
+    build: .
+    image: incident-diagnosis:latest
+    command: uvicorn incident_diagnosis.api.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"                # reach the API at http://localhost:8000
+    env_file:
+      - .env                       # injects GROQ_API_KEY at runtime
+    volumes:
+      - ./data:/app/data           # the database lives here, shared with the dashboard
+
+  # ---- Service 2: the Streamlit dashboard (reads incidents from the database) ----
+  dashboard:
+    image: incident-diagnosis:latest   # reuse the SAME image the api built
+    command: streamlit run src/incident_diagnosis/dashboard/app.py --server.port 8501 --server.address 0.0.0.0
+    ports:
+      - "8501:8501"                # reach the dashboard at http://localhost:8501
+    volumes:
+      - ./data:/app/data           # same shared database folder as the api
+    depends_on:
+      - api

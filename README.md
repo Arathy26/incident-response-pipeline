@@ -1,34 +1,112 @@
-# Incident Response Pipeline
+# Incident-Response-Pipeline
 
-An AI-powered system that automatically handles software incidents using multiple coordinated agents. When a service fails, the system classifies severity, diagnoses the root cause using past incident history (RAG), drafts an on-call alert, and stores everything — all triggered automatically through a webhook.
+An AI-powered incident response system. When a service fails, an incident is
+received over an HTTP webhook and processed by a chain of LLM agents that
+classify its severity, diagnose the likely root cause using retrieval over past
+incidents (RAG), and draft an on-call alert. Results are persisted to SQLite and
+surfaced on a live dashboard.
 
-## What it does
-
-When an incident arrives (via webhook), three AI agents run in sequence:
-1. **Triage agent** — classifies severity as high, medium, or low
-2. **Diagnostic agent** — finds the likely root cause and fix, using RAG to retrieve similar past incidents from a vector database
-3. **Notification agent** — drafts a clear on-call alert message
-
-All results are saved to a SQLite database and shown live on a dashboard.
-
-## Tech stack
-
-- **LLM:** Groq (Llama 3.3) for all agent reasoning
-- **RAG:** ChromaDB vector store with embeddings for semantic retrieval of past incidents
-- **API / Webhook:** FastAPI — receives incidents automatically
-- **Database:** SQLite — stores incidents, severity, diagnosis, and alerts
-- **Dashboard:** Streamlit — live view with severity counts, color coding, and filtering
-
-## How to run
-
-1. Install dependencies: pip install groq chromadb fastapi uvicorn streamlit python-dotenv
-2. Create a `.env` file with: GROQ_API_KEY=your_key_here
-3. Start the server: uvicorn main:app --reload
-4. Send a test incident at http://127.0.0.1:8000/docs
-5. View the dashboard: streamlit run dashboard.py
+This is the open-source equivalent of the "AIOps" workflow behind tools like
+PagerDuty's AI features and Datadog's Bits AI.
 
 ## Architecture
 
-Incident → Webhook (FastAPI) → Triage → Diagnose (RAG) → Notify → Database (SQLite) → Dashboard (Streamlit)
+```
+                 POST /incident (FastAPI webhook)
+                              |
+                              v
+   ┌─────────────────── orchestrator ───────────────────┐
+   │  triage agent   →  diagnose agent (RAG)  →  notify  │
+   │  (severity)        (root cause + fix)      (alert)  │
+   └─────────────────────────┬──────────────────────────┘
+                             v
+                     SQLite (incidents)
+                             ^
+                             │  reads
+                     Streamlit dashboard
+```
 
-This mirrors real AIOps tools like PagerDuty and Datadog's AI features.
+- **Triage agent** — classifies severity (high / medium / low) from the error text.
+- **Diagnose agent (RAG)** — embeds the incident, retrieves the most similar past
+  incidents from a persistent Chroma vector store, and grounds the LLM's
+  root-cause analysis in those real cases instead of guessing.
+- **Notify agent** — drafts a concise on-call alert from the service, severity,
+  and diagnosis.
+- **Orchestration** — the `/incident` handler runs the agents sequentially,
+  feeding each one's output into the next, then persists everything.
+- **Storage** — SQLite, with a guard against saving exact-duplicate incidents.
+- **Dashboard** — Streamlit, reading incidents live from the same database.
+
+## Tech stack
+
+LLM inference via Groq (Llama 3.3 70B) · FastAPI · Chroma (persistent vector
+store) · SQLite · Streamlit · Pydantic · packaged with a `src/` layout and
+`pyproject.toml`.
+
+## Project layout
+
+```
+src/incident_diagnosis/
+├── api/main.py          # FastAPI webhook + agent orchestration
+├── rag/setup.py         # persistent vector store + seed incidents
+├── rag/diagnose.py      # RAG diagnostic agent (retrieve → augment → generate)
+├── db/database.py       # SQLite helpers
+├── dashboard/app.py     # Streamlit dashboard
+└── config.py            # central settings (paths, env)
+data/                    # SQLite db + Chroma store (gitignored)
+```
+
+## Running it
+
+Requires Python 3.10+ and a [Groq API key](https://console.groq.com).
+
+```bash
+# 1. Create and activate a virtual environment
+python -m venv .venv
+.venv\Scripts\Activate.ps1        # Windows PowerShell
+# source .venv/bin/activate       # macOS / Linux
+
+# 2. Install the package and its dependencies
+pip install -e .
+
+# 3. Add your key to a .env file (see .env.example)
+#    GROQ_API_KEY=your-key-here
+
+# 4. Run the API
+uvicorn incident_diagnosis.api.main:app --reload
+
+# 5. In a second terminal, run the dashboard
+streamlit run src/incident_diagnosis/dashboard/app.py
+```
+
+Then open `http://127.0.0.1:8000/docs`, send an incident through `POST /incident`,
+and watch it appear on the dashboard at `http://localhost:8501`.
+
+Example request body:
+
+```json
+{
+  "service": "checkout-api",
+  "error": "database keeps timing out for thousands of users"
+}
+```
+
+### Running with Docker
+
+```bash
+docker compose up --build
+```
+
+This builds one image and runs two containers — the API (port 8000) and the
+dashboard (port 8501) — sharing the same database volume.
+
+## Notes
+
+- The vector store is persistent: resolved incidents can be added over time, so
+  the diagnostic agent's context grows and future diagnoses improve.
+- LLM calls use `temperature=0` for more consistent classification.
+- Secrets are loaded from `.env` and never committed.
+
+## Author
+
+Built by **[Your Name]** — [github.com/your-username/Incident-Response-Pipeline](#)
