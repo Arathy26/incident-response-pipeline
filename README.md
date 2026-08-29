@@ -109,4 +109,4 @@ dashboard (port 8501) — sharing the same database volume.
 
 ## Author
 
-Built by **[Your Name]** — [github.com/your-username/Incident-Response-Pipeline](#)
+Built by Arathy Rajeev* — [github.com/your-username/Incident-Response-Pipeline](#)
